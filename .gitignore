@@ -12,3 +12,9 @@ wheels/
 # data
 data/
 .ipynb_checkpoints/
+
+# kaggle submission (generated)
+reports/submission.csv
+
+# trained models (generated)
+models/
