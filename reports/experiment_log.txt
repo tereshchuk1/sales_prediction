@@ -1,0 +1,307 @@
+features: (6639294, 56)
+train months 18-29 (3,519,656 rows) -> validation 30 (228,889 rows, 135,792 scored)
+train months 19-30 (3,417,995 rows) -> validation 31 (214,536 rows, 141,696 scored)
+train months 20-31 (3,308,018 rows) -> validation 32 (218,655 rows, 148,953 scored)
+train months 21-32 (3,223,123 rows) -> validation 33 (238,172 rows, 167,622 scored)
+
+=== 0. feature relevance: Boruta + random forest ===
+               feature    boruta  boruta_rank  rf_importance
+             cnt_lag_1 confirmed            1         0.3372
+        cnt_roll3_mean confirmed            1         0.2632
+    shop_cat_cnt_lag_1 confirmed            1         0.0714
+           item_is_new confirmed            1         0.0304
+shop_cat_cnt_hist_mean confirmed            1         0.0280
+        item_cnt_lag_1 confirmed            1         0.0254
+     cat_cnt_hist_mean confirmed            1         0.0149
+        cnt_roll6_mean confirmed            1         0.0142
+         cat_cnt_lag_1 confirmed            1         0.0133
+             cnt_lag_3 confirmed            1         0.0125
+        shop_cnt_lag_3 confirmed            1         0.0106
+       item_cnt_growth confirmed            1         0.0096
+    pair_cnt_hist_mean confirmed            1         0.0096
+         cat_cnt_lag_2 tentative            2         0.0090
+        category_group  rejected            4         0.0088
+        item_cnt_lag_3  rejected            3         0.0088
+        cat_cnt_growth  rejected            6         0.0086
+      item_price_lag_1 confirmed            1         0.0084
+        shop_cnt_lag_1  rejected           12         0.0080
+    item_price_vs_hist  rejected           11         0.0070
+    shop_cnt_hist_mean  rejected           10         0.0066
+        shop_cnt_lag_2  rejected            7         0.0065
+             cnt_lag_6  rejected            5         0.0062
+      item_price_lag_2  rejected            7         0.0059
+        city_cnt_lag_1  rejected           21         0.0058
+         cat_cnt_lag_3  rejected           18         0.0055
+  item_price_hist_mean  rejected           13         0.0050
+   item_cnt_roll3_mean  rejected            9         0.0050
+    item_cnt_hist_mean  rejected           18         0.0048
+       shop_cnt_growth  rejected           23         0.0046
+              item_age  rejected           15         0.0046
+          week_of_year  rejected           16         0.0043
+                 month  rejected           14         0.0041
+             cnt_lag_2  rejected           17         0.0040
+              shop_age  rejected           25         0.0034
+           is_december  rejected           22         0.0029
+         cnt_roll3_std  rejected           24         0.0029
+     channel_cnt_lag_1  rejected           26         0.0024
+            cnt_lag_12  rejected           20         0.0023
+                  city  rejected           29         0.0023
+             month_sin  rejected           30         0.0023
+        item_cnt_lag_2  rejected           27         0.0022
+pair_months_since_sale  rejected           27         0.0015
+        n_weekend_days  rejected           32         0.0014
+            is_service  rejected           30         0.0011
+            n_holidays  rejected           36         0.0010
+         days_in_month  rejected           34         0.0009
+             month_cos  rejected           33         0.0008
+               quarter  rejected           35         0.0004
+                  year  rejected           37         0.0003
+              is_march  rejected           39         0.0002
+               channel  rejected           38         0.0001
+boruta
+rejected     37
+confirmed    14
+tentative     1
+
+=== 1. default parameters, 3-fold CV ===
+baseline_lag1      rmse 1.1187 +- 0.0898, weighted 1.1541, worst 1.2415  [30: 1.0292, 31: 1.0853, 32: 1.2415] (0s)
+baseline_lag12     rmse 1.5321 +- 0.0598, weighted 1.5510, worst 1.5858  [30: 1.4487, 31: 1.5858, 32: 1.5618] (0s)
+baseline_mean3     rmse 1.0477 +- 0.0994, weighted 1.0867, worst 1.1842  [30: 0.9502, 31: 1.0088, 32: 1.1842] (0s)
+linear_regression  rmse 0.9336 +- 0.0926, weighted 0.9713, worst 1.0503  [30: 0.8239, 31: 0.9266, 32: 1.0503] (46s)
+svr                rmse 1.1410 +- 0.0594, weighted 1.1652, worst 1.2162  [30: 1.0710, 31: 1.1357, 32: 1.2162] (61s)
+mlp                rmse 0.9002 +- 0.0732, weighted 0.9298, worst 0.9969  [30: 0.8196, 31: 0.8842, 32: 0.9969] (182s)
+random_forest      rmse 0.8866 +- 0.0703, weighted 0.9153, worst 0.9736  [30: 0.8015, 31: 0.8847, 32: 0.9736] (161s)
+xgboost            rmse 0.8835 +- 0.0680, weighted 0.9110, worst 0.9720  [30: 0.8066, 31: 0.8718, 32: 0.9720] (172s)
+
+=== 2. hyperopt, 2-fold CV ===
+[linear_regression 1/8] rmse 1.0091 (mean 0.9884 +- 0.0619) (31s) {'alpha': 0.0}
+[linear_regression 2/8] rmse 1.0091 (mean 0.9884 +- 0.0619) (30s) {'alpha': 0.0}
+[linear_regression 3/8] rmse 1.0076 (mean 0.9863 +- 0.0640) (19s) {'alpha': 1000.0}
+[linear_regression 4/8] rmse 1.0091 (mean 0.9884 +- 0.0619) (30s) {'alpha': 0.0}
+[linear_regression 5/8] rmse 1.0076 (mean 0.9863 +- 0.0640) (19s) {'alpha': 1000.0}
+[linear_regression 6/8] rmse 1.0076 (mean 0.9863 +- 0.0640) (19s) {'alpha': 1000.0}
+[linear_regression 7/8] rmse 1.0076 (mean 0.9863 +- 0.0638) (18s) {'alpha': 100.0}
+[linear_regression 8/8] rmse 1.0076 (mean 0.9863 +- 0.0638) (19s) {'alpha': 100.0}
+  best linear_regression: 1.0076 {'alpha': 100.0}
+[svr 1/8] rmse 1.1894 (mean 1.1760 +- 0.0403) (40s) {'C': 1.0, 'epsilon': 0.1, 'gamma': 0.01, 'n_components': 300}
+[svr 2/8] rmse 1.2335 (mean 1.2211 +- 0.0374) (102s) {'C': 4.485179994925241, 'epsilon': 0.3, 'gamma': 0.017387534125014405, 'n_components': 200}
+[svr 3/8] rmse 1.2130 (mean 1.2003 +- 0.0382) (220s) {'C': 3.8264094967620674, 'epsilon': 0.05, 'gamma': 0.016462596144793108, 'n_components': 500}
+[svr 4/8] rmse 1.1828 (mean 1.1685 +- 0.0427) (718s) {'C': 0.7128243944571562, 'epsilon': 0.0, 'gamma': 0.0014038543463050256, 'n_components': 200}
+[svr 5/8] rmse 1.2358 (mean 1.2220 +- 0.0414) (19s) {'C': 0.012930041083384592, 'epsilon': 0.0, 'gamma': 0.001293683073152269, 'n_components': 200}
+[svr 6/8] rmse 1.1417 (mean 1.1242 +- 0.0525) (15s) {'C': 0.10934370255019228, 'epsilon': 0.1, 'gamma': 0.0010024108049929295, 'n_components': 300}
+[svr 7/8] rmse 1.3257 (mean 1.3147 +- 0.0331) (14s) {'C': 0.015275770969031582, 'epsilon': 0.1, 'gamma': 0.09422519653330794, 'n_components': 300}
+[svr 8/8] rmse 1.1744 (mean 1.1597 +- 0.0439) (14s) {'C': 0.08088786188838658, 'epsilon': 0.1, 'gamma': 0.0041983883282231136, 'n_components': 300}
+  best svr: 1.1417 {'C': 0.10934370255019228, 'epsilon': 0.1, 'gamma': 0.0010024108049929295, 'n_components': 300}
+[mlp 1/8] rmse 0.9593 (mean 0.9405 +- 0.0563) (109s) {'hidden_layer_sizes': (64, 32), 'alpha': 0.0001, 'learning_rate_init': 0.001}
+[mlp 2/8] rmse 0.9631 (mean 0.9455 +- 0.0526) (107s) {'hidden_layer_sizes': (64, 32), 'alpha': 0.004485179994925242, 'learning_rate_init': 0.00423946266787808}
+C:\Users\pikil\sales_prediction\.venv\Lib\site-packages\sklearn\neural_network\_multilayer_perceptron.py:785: ConvergenceWarning: Stochastic Optimizer: Maximum iterations (30) reached and the optimization hasn't converged yet.
+  warnings.warn(
+C:\Users\pikil\sales_prediction\.venv\Lib\site-packages\sklearn\neural_network\_multilayer_perceptron.py:785: ConvergenceWarning: Stochastic Optimizer: Maximum iterations (30) reached and the optimization hasn't converged yet.
+  warnings.warn(
+[mlp 3/8] rmse 0.9735 (mean 0.9509 +- 0.0680) (148s) {'hidden_layer_sizes': (64, 32), 'alpha': 0.0038264094967620683, 'learning_rate_init': 0.00039888041185507874}
+C:\Users\pikil\sales_prediction\.venv\Lib\site-packages\sklearn\neural_network\_multilayer_perceptron.py:785: ConvergenceWarning: Stochastic Optimizer: Maximum iterations (30) reached and the optimization hasn't converged yet.
+  warnings.warn(
+C:\Users\pikil\sales_prediction\.venv\Lib\site-packages\sklearn\neural_network\_multilayer_perceptron.py:785: ConvergenceWarning: Stochastic Optimizer: Maximum iterations (30) reached and the optimization hasn't converged yet.
+  warnings.warn(
+[mlp 4/8] rmse 0.9591 (mean 0.9420 +- 0.0515) (96s) {'hidden_layer_sizes': (32,), 'alpha': 0.0007128243944571563, 'learning_rate_init': 0.00019675490801855292}
+C:\Users\pikil\sales_prediction\.venv\Lib\site-packages\sklearn\neural_network\_multilayer_perceptron.py:785: ConvergenceWarning: Stochastic Optimizer: Maximum iterations (30) reached and the optimization hasn't converged yet.
+  warnings.warn(
+C:\Users\pikil\sales_prediction\.venv\Lib\site-packages\sklearn\neural_network\_multilayer_perceptron.py:785: ConvergenceWarning: Stochastic Optimizer: Maximum iterations (30) reached and the optimization hasn't converged yet.
+  warnings.warn(
+[mlp 5/8] rmse 0.9605 (mean 0.9435 +- 0.0511) (85s) {'hidden_layer_sizes': (32,), 'alpha': 1.7954724897712418e-05, 'learning_rate_init': 0.00011159315795357448}
+C:\Users\pikil\sales_prediction\.venv\Lib\site-packages\sklearn\neural_network\_multilayer_perceptron.py:785: ConvergenceWarning: Stochastic Optimizer: Maximum iterations (30) reached and the optimization hasn't converged yet.
+  warnings.warn(
+C:\Users\pikil\sales_prediction\.venv\Lib\site-packages\sklearn\neural_network\_multilayer_perceptron.py:785: ConvergenceWarning: Stochastic Optimizer: Maximum iterations (30) reached and the optimization hasn't converged yet.
+  warnings.warn(
+[mlp 6/8] rmse 0.9604 (mean 0.9433 +- 0.0514) (101s) {'hidden_layer_sizes': (32,), 'alpha': 9.698650395490355e-05, 'learning_rate_init': 0.00012409489075758845}
+[mlp 7/8] rmse 0.9534 (mean 0.9354 +- 0.0537) (112s) {'hidden_layer_sizes': (128, 64), 'alpha': 0.0005523581568630715, 'learning_rate_init': 0.0014413170599010766}
+[mlp 8/8] rmse 0.9570 (mean 0.9374 +- 0.0590) (123s) {'hidden_layer_sizes': (128, 64), 'alpha': 1.0988832929251676e-05, 'learning_rate_init': 0.0038991152727912625}
+  best mlp: 0.9534 {'hidden_layer_sizes': (128, 64), 'alpha': 0.0005523581568630715, 'learning_rate_init': 0.0014413170599010766}
+[random_forest 1/8] rmse 0.9440 (mean 0.9291 +- 0.0445) (109s) {'n_estimators': 100, 'max_depth': 14, 'min_samples_leaf': 20, 'max_features': 0.5, 'max_samples': 0.2}
+[random_forest 2/8] rmse 0.9496 (mean 0.9342 +- 0.0461) (195s) {'n_estimators': 170, 'max_depth': 20, 'min_samples_leaf': 50, 'max_features': 0.5, 'max_samples': 0.2}
+[random_forest 3/8] rmse 0.9487 (mean 0.9331 +- 0.0467) (43s) {'n_estimators': 100, 'max_depth': 20, 'min_samples_leaf': 10, 'max_features': 'sqrt', 'max_samples': 0.2}
+[random_forest 4/8] rmse 0.9471 (mean 0.9324 +- 0.0441) (27s) {'n_estimators': 70, 'max_depth': 14, 'min_samples_leaf': 10, 'max_features': 0.3, 'max_samples': 0.1}
+[random_forest 5/8] rmse 0.9528 (mean 0.9371 +- 0.0471) (22s) {'n_estimators': 50, 'max_depth': 14, 'min_samples_leaf': 20, 'max_features': 0.3, 'max_samples': 0.1}
+[random_forest 6/8] rmse 0.9493 (mean 0.9351 +- 0.0426) (39s) {'n_estimators': 50, 'max_depth': 12, 'min_samples_leaf': 5, 'max_features': 0.7, 'max_samples': 0.1}
+[random_forest 7/8] rmse 0.9579 (mean 0.9423 +- 0.0467) (105s) {'n_estimators': 110, 'max_depth': 14, 'min_samples_leaf': 100, 'max_features': 0.3, 'max_samples': 0.3}
+[random_forest 8/8] rmse 0.9533 (mean 0.9386 +- 0.0439) (54s) {'n_estimators': 190, 'max_depth': 10, 'min_samples_leaf': 10, 'max_features': 0.3, 'max_samples': 0.1}
+  best random_forest: 0.9440 {'n_estimators': 100, 'max_depth': 14, 'min_samples_leaf': 20, 'max_features': 0.5, 'max_samples': 0.2}
+[xgboost 1/8] rmse 0.9386 (mean 0.9219 +- 0.0501) (109s) {'n_estimators': 300, 'learning_rate': 0.1, 'max_depth': 8, 'min_child_weight': 50, 'subsample': 0.8, 'colsample_bytree': 0.7, 'reg_lambda': 1.0}
+[xgboost 2/8] rmse 0.9366 (mean 0.9207 +- 0.0477) (210s) {'n_estimators': 550, 'learning_rate': 0.025991195914634523, 'max_depth': 9, 'min_child_weight': 10, 'subsample': 0.9254621630561151, 'colsample_bytree': 0.8293350754678597, 'reg_lambda': 1.7387534125014403}
+[xgboost 3/8] rmse 0.9410 (mean 0.9268 +- 0.0428) (194s) {'n_estimators': 550, 'learning_rate': 0.02398906247587604, 'max_depth': 8, 'min_child_weight': 300, 'subsample': 0.7201685419162034, 'colsample_bytree': 0.9309291844752562, 'reg_lambda': 1.646259614479311}
+[xgboost 4/8] rmse 0.9470 (mean 0.9313 +- 0.0472) (154s) {'n_estimators': 450, 'learning_rate': 0.13318705270329725, 'max_depth': 8, 'min_child_weight': 50, 'subsample': 0.658785114914011, 'colsample_bytree': 0.9346895557466336, 'reg_lambda': 0.14038543463050257}
+[xgboost 5/8] rmse 0.9603 (mean 0.9448 +- 0.0466) (68s) {'n_estimators': 200, 'learning_rate': 0.020436226043747313, 'max_depth': 5, 'min_child_weight': 10, 'subsample': 0.9989692914740633, 'colsample_bytree': 0.4217358934841998, 'reg_lambda': 6.008730650465571}
+[xgboost 6/8] rmse 0.9360 (mean 0.9210 +- 0.0450) (112s) {'n_estimators': 250, 'learning_rate': 0.05182894199505218, 'max_depth': 10, 'min_child_weight': 100, 'subsample': 0.942218430368259, 'colsample_bytree': 0.6188932043130553, 'reg_lambda': 0.16566509214608605}
+[xgboost 7/8] rmse 0.9358 (mean 0.9207 +- 0.0452) (95s) {'n_estimators': 200, 'learning_rate': 0.06838054541451417, 'max_depth': 10, 'min_child_weight': 100, 'subsample': 0.8677750850829161, 'colsample_bytree': 0.5288877921054853, 'reg_lambda': 0.1144736681171855}
+[xgboost 8/8] rmse 0.9448 (mean 0.9291 +- 0.0471) (90s) {'n_estimators': 300, 'learning_rate': 0.1860938726900622, 'max_depth': 5, 'min_child_weight': 100, 'subsample': 0.8162049725369076, 'colsample_bytree': 0.4210357863375689, 'reg_lambda': 0.3696425709469712}
+  best xgboost: 0.9358 {'n_estimators': 200, 'learning_rate': 0.06838054541451417, 'max_depth': 10, 'min_child_weight': 100, 'subsample': 0.8677750850829161, 'colsample_bytree': 0.5288877921054853, 'reg_lambda': 0.1144736681171855}
+
+=== 3. tuned models, 3-fold CV ===
+baseline_lag1      rmse 1.1187 +- 0.0898, weighted 1.1541, worst 1.2415  [30: 1.0292, 31: 1.0853, 32: 1.2415]
+baseline_lag12     rmse 1.5321 +- 0.0598, weighted 1.5510, worst 1.5858  [30: 1.4487, 31: 1.5858, 32: 1.5618]
+baseline_mean3     rmse 1.0477 +- 0.0994, weighted 1.0867, worst 1.1842  [30: 0.9502, 31: 1.0088, 32: 1.1842]
+linear_regression  rmse 0.9321 +- 0.0927, weighted 0.9699, worst 1.0502  [30: 0.8237, 31: 0.9225, 32: 1.0502]
+svr                rmse 1.0795 +- 0.0764, weighted 1.1106, worst 1.1767  [30: 0.9900, 31: 1.0717, 32: 1.1767]
+mlp                rmse 0.9006 +- 0.0660, weighted 0.9270, worst 0.9892  [30: 0.8308, 31: 0.8817, 32: 0.9892]
+random_forest      rmse 0.8866 +- 0.0703, weighted 0.9153, worst 0.9736  [30: 0.8015, 31: 0.8847, 32: 0.9736]
+xgboost            rmse 0.8803 +- 0.0681, weighted 0.9081, worst 0.9660  [30: 0.7994, 31: 0.8755, 32: 0.9660]
+best model by weighted CV: xgboost
+
+=== 4. holdout month 33 ===
+baseline_lag1      rmse 1.2230 +- 0.0000, weighted 1.2230, worst 1.2230  [33: 1.2230]
+baseline_lag12     rmse 1.5177 +- 0.0000, weighted 1.5177, worst 1.5177  [33: 1.5177]
+baseline_mean3     rmse 1.0709 +- 0.0000, weighted 1.0709, worst 1.0709  [33: 1.0709]
+linear_regression  rmse 0.9713 +- 0.0000, weighted 0.9713, worst 0.9713  [33: 0.9713]
+svr                rmse 1.0683 +- 0.0000, weighted 1.0683, worst 1.0683  [33: 1.0683]
+mlp                rmse 0.8992 +- 0.0000, weighted 0.8992, worst 0.8992  [33: 0.8992]
+random_forest      rmse 0.9099 +- 0.0000, weighted 0.9099, worst 0.9099  [33: 0.9099]
+xgboost            rmse 0.9163 +- 0.0000, weighted 0.9163, worst 0.9163  [33: 0.9163]
+
+permutation importance (rmse growth), top 15 of the best model
+                        baseline_lag1  ...  xgboost
+cnt_lag_1                      0.5064  ...   0.0437
+item_cnt_lag_1                 0.0000  ...   0.0291
+category_group                 0.0000  ...   0.0264
+cat_cnt_lag_1                  0.0000  ...   0.0219
+item_cnt_hist_mean             0.0000  ...   0.0195
+cat_cnt_hist_mean              0.0000  ...   0.0184
+shop_cat_cnt_lag_1             0.0000  ...   0.0172
+shop_cat_cnt_hist_mean         0.0000  ...   0.0102
+pair_cnt_hist_mean             0.0000  ...   0.0095
+item_cnt_growth                0.0000  ...   0.0087
+cat_cnt_lag_3                  0.0000  ...   0.0061
+cnt_roll3_mean                 0.0000  ...   0.0043
+item_price_hist_mean           0.0000  ...   0.0039
+item_price_lag_2               0.0000  ...   0.0025
+item_price_lag_1               0.0000  ...   0.0022
+
+[15 rows x 8 columns]
+
+             model  holdout_33  cv_weighted  cv_mean  cv_std  cv_worst  cv_default_weighted  fold_30  fold_31  fold_32  fit_seconds_3_folds
+              mlp      0.8992       0.9270   0.9006  0.0660    0.9892               0.9298   0.8308   0.8817   0.9892             217.7234
+    random_forest      0.9099       0.9153   0.8866  0.0703    0.9736               0.9153   0.8015   0.8847   0.9736             160.7737
+          xgboost      0.9163       0.9081   0.8803  0.0681    0.9660               0.9110   0.7994   0.8755   0.9660             144.4431
+linear_regression      0.9713       0.9699   0.9321  0.0927    1.0502               0.9713   0.8237   0.9225   1.0502              27.7998
+              svr      1.0683       1.1106   1.0795  0.0764    1.1767               1.1652   0.9900   1.0717   1.1767              23.2866
+   baseline_mean3      1.0709       1.0867   1.0477  0.0994    1.1842               1.0867   0.9502   1.0088   1.1842               0.2311
+    baseline_lag1      1.2230       1.1541   1.1187  0.0898    1.2415               1.1541   1.0292   1.0853   1.2415               0.2676
+   baseline_lag12      1.5177       1.5510   1.5321  0.0598    1.5858               1.5510   1.4487   1.5858   1.5618               0.2296
+saved reports\holdout_prediction_vs_actual.png
+
+=== 5a. SHAP explanations ===
+Background dataset has 200 samples but max_samples=100. Subsampling to 100 samples for SHAP value computation. To use all samples, set max_samples=200 when initializing the masker.
+ 48%|==========          | 953/2000 [00:11<00:12]        52%|==========          | 1036/2000 [00:12<00:11]        56%|===========         | 1127/2000 [00:13<00:10]        61%|============        | 1211/2000 [00:14<00:09]        65%|=============       | 1296/2000 [00:15<00:08]        69%|==============      | 1386/2000 [00:16<00:07]        74%|===============     | 1472/2000 [00:17<00:06]        78%|================    | 1564/2000 [00:18<00:05]        83%|=================   | 1652/2000 [00:19<00:04]        87%|=================   | 1742/2000 [00:20<00:02]        92%|==================  | 1837/2000 [00:21<00:01]        96%|=================== | 1925/2000 [00:22<00:00]       largest_error: shop 39, item 21811, actual 20
+  base value (mean prediction) +0.244
+  item_cnt_lag_1               -0.056
+  shop_cat_cnt_hist_mean       -0.048
+  shop_cat_cnt_lag_1           -0.029
+  pair_cnt_hist_mean           -0.029
+  cnt_lag_1                    -0.020
+  cat_cnt_hist_mean            +0.016
+  item_cnt_roll3_mean          -0.015
+  cat_cnt_lag_1                +0.012
+  = prediction 0.033 (clipped to [0, 20])
+sold_pair: shop 28, item 11770, actual 1
+  base value (mean prediction) +0.244
+  shop_cat_cnt_hist_mean       +0.083
+  shop_cat_cnt_lag_1           +0.079
+  item_age                     -0.037
+  shop_cnt_lag_2               +0.025
+  item_cnt_growth              +0.023
+  pair_months_since_sale       +0.023
+  item_cnt_lag_2               -0.022
+  cat_cnt_lag_1                +0.021
+  = prediction 0.411 (clipped to [0, 20])
+
+=== 5b. error analysis ===
+rows 167,622, rmse 0.9163, bias +0.0173
+
+1. Is a big target poorly predicted? (by actual sales)
+        rows_share     rmse    bias  error_share
+actual
+0           0.8292   0.4539  0.1919       0.2034
+1           0.1149   0.9105 -0.4200       0.1135
+2           0.0288   1.5337 -0.8672       0.0807
+3-5         0.0190   2.4875 -1.5046       0.1403
+6-10        0.0050   4.4981 -3.1864       0.1200
+11-19       0.0018   8.5437 -7.0719       0.1608
+20          0.0012  11.3790 -9.3140       0.1812
+
+2. Is a small dynamic poorly predicted? (by std of the last 3 months)
+                         rows_share    rmse    bias  error_share
+sales_std_last_3_months
+0                            0.5060  0.3525 -0.0098       0.0749
+0-1                          0.2182  0.7169  0.0074       0.1336
+1-3                          0.0603  1.3780  0.0632       0.1365
+>3                           0.0077  3.2022  0.3570       0.0944
+no history                   0.2077  1.5053  0.0680       0.5607
+
+3. History of the pair
+                             rows_share    rmse    bias  error_share
+history
+item known, pair never sold      0.3630  0.4069  0.0212       0.0716
+new item                         0.0709  2.1460  0.0304       0.3890
+pair sold before                 0.5661  0.8945  0.0132       0.5394
+
+4. Do a few rows make most of the error?
+    top_rows  error_share  rmse_without_them
+  0.1% (167)       0.2516             0.7931
+1.0% (1,676)       0.6102             0.5750
+5.0% (8,381)       0.8413             0.3745
+
+by shop (top 10 by error share)
+         rows_share    rmse    bias  error_share
+shop_id
+25           0.0238  1.8806 -0.1211       0.1003
+31           0.0238  1.7809 -0.0064       0.0899
+42           0.0238  1.7123 -0.0892       0.0831
+28           0.0238  1.2828  0.0410       0.0467
+12           0.0238  1.0268  0.0664       0.0299
+21           0.0238  0.9988 -0.0230       0.0283
+6            0.0238  0.9954 -0.0127       0.0281
+47           0.0238  0.9858  0.0228       0.0276
+26           0.0238  0.9847 -0.0142       0.0275
+39           0.0238  0.9645 -0.0157       0.0264
+
+by category group (top 10 by error share)
+                 rows_share    rmse    bias  error_share
+category_group
+Игры                 0.1238  1.5096  0.1676       0.3360
+Игры PC              0.0822  1.3255  0.0053       0.1720
+Кино                 0.2343  0.7840 -0.0601       0.1715
+Подарки              0.2065  0.6949  0.0472       0.1187
+Книги                0.0822  0.8537 -0.0424       0.0713
+Музыка               0.2142  0.5100 -0.0088       0.0664
+Аксессуары           0.0170  1.1620  0.1673       0.0274
+Игровые консоли      0.0053  1.1998  0.6172       0.0090
+Карты оплаты         0.0028  1.6493 -0.1034       0.0089
+Программы            0.0281  0.5156  0.0028       0.0089
+
+20 largest errors
+ shop_id  item_id category_group  item_cnt_month  pred      error  cnt_lag_1  cnt_lag_2  cnt_lag_3  item_age
+      39    21811           Кино            20.0  0.03 -19.969999        NaN        NaN        NaN      33.0
+      39    17270           Кино            20.0  0.05 -19.950001        NaN        NaN        0.0      12.0
+      39    11055           Кино            20.0  0.05 -19.950001        0.0        0.0        0.0      14.0
+      39    16629           Кино            20.0  0.05 -19.950001        NaN        NaN        NaN      11.0
+      42     2431           Игры            20.0  0.65 -19.350000        0.0        1.0        0.0      10.0
+      42    20386        Подарки            20.0  0.80 -19.200001        1.0        1.0        0.0       7.0
+      12    20949        Подарки            20.0  1.00 -19.000000        0.0        0.0        0.0      30.0
+      24    12134        Игры PC            20.0  1.06 -18.940001        5.0        1.0        0.0      33.0
+      42    20405        Подарки            20.0  1.10 -18.900000        2.0        1.0        3.0      11.0
+      34    10201        Игры PC            20.0  1.36 -18.639999        NaN        NaN        NaN       NaN
+      25     2576         Музыка            20.0  1.61 -18.389999        NaN        NaN        NaN       NaN
+      25    12612         Музыка            20.0  1.61 -18.389999        NaN        NaN        NaN       NaN
+      31    13247          Книги            20.0  1.62 -18.379999        NaN        NaN        NaN       NaN
+      42    13241          Книги            20.0  1.68 -18.320000        NaN        NaN        NaN       NaN
+      42    13247          Книги            20.0  1.68 -18.320000        NaN        NaN        NaN       NaN
+      25     3838           Игры            20.0  2.07 -17.930000        NaN        NaN        NaN       NaN
+      48    10202           Игры            20.0  2.73 -17.270000        NaN        NaN        NaN       NaN
+      39    10201        Игры PC            20.0  2.84 -17.160000        NaN        NaN        NaN       NaN
+      25     9927           Кино            20.0  2.89 -17.110001        NaN        NaN        NaN       NaN
+      25    17775           Кино            20.0  2.89 -17.110001        NaN        NaN        NaN       NaN
+
+=== 5. final model ===
+saved models\xgboost.joblib (train months 22-33)
+saved reports\submission.csv (214200 rows)
+
+done in 95.6 min

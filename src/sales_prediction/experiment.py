@@ -3,14 +3,17 @@
 Run: uv run python -m sales_prediction.experiment [--trials 8] [--submission]
 
 Stages
+    0. baseline feature relevance after feature extraction: Boruta + random forest
     1. all models with default parameters, 3-fold time CV (validation months 30, 31, 32)
-    2. random search for every model, 2-fold time CV (months 31, 32) to save time
+    2. hyperopt (TPE) for every model, 2-fold time CV (months 31, 32) to save time
     3. tuned models again on the 3-fold CV (weighted mean RMSE, weights 1, 2, 3:
        the easy july counts less)
     4. every tuned model is checked on the holdout month 33 and the best model
-       is chosen by it: october is the closest month to the test month november
-    5. best model on month 33: prediction vs actual plot; then it is trained on
-       the last months up to 33 and saved to models
+       is chosen by it: october is the closest month to the test month november;
+       permutation importance of every tuned model on this month
+    5. best model on month 33: prediction vs actual plot, SHAP explanations,
+       error analysis; then it is trained on the last months up to 33 and saved
+       to models
 
 The error is measured only on the (shop, item) pairs of the test file.
 """
@@ -24,10 +27,16 @@ from pathlib import Path
 import joblib
 import pandas as pd
 
+from sales_prediction.analysis import (
+    BorutaSelector,
+    ErrorAnalysis,
+    ShapExplainer,
+    permutation_importance,
+)
 from sales_prediction.models import MODELS
 from sales_prediction.plots import plot_prediction_vs_actual
 from sales_prediction.split import BLOCK, TARGET
-from sales_prediction.tuning import RandomSearchTuner
+from sales_prediction.tuning import HyperoptTuner
 from sales_prediction.validation import Validator
 
 warnings.filterwarnings("ignore", category=FutureWarning)
@@ -64,12 +73,22 @@ class ModelSelectionExperiment:
         self.tuners = {}
         self.tuned_results = {}
         self.holdout_results = {}
+        self.importances = {}
 
     def load(self):
         self.df = pd.read_parquet(self.features_path)
         print(f"features: {self.df.shape}")
         print(self.validator.describe(self.df))
         self.report_dir.mkdir(exist_ok=True)
+        return self
+
+    def feature_relevance(self):
+        print("\n=== 0. feature relevance: Boruta + random forest ===")
+        train, _ = self.validator.holdout_split(self.df)  # months before 33 only
+        table = BorutaSelector(random_state=self.random_state).fit(train).table
+        table.to_csv(self.report_dir / "feature_importance_boruta.csv", index=False)
+        print(table.round(4).to_string(index=False))
+        print(table["boruta"].value_counts().to_string())
         return self
 
     def compare_defaults(self):
@@ -83,11 +102,11 @@ class ModelSelectionExperiment:
         return self
 
     def tune(self):
-        print("\n=== 2. random search, 2-fold CV ===")
+        print("\n=== 2. hyperopt, 2-fold CV ===")
         for name, cls in self.model_classes.items():
             if not cls.param_space:
                 continue
-            tuner = RandomSearchTuner(
+            tuner = HyperoptTuner(
                 cls, self.tune_validator, self.n_trials, self.random_state
             )
             self.tuners[name] = tuner.fit(self.df)
@@ -124,12 +143,20 @@ class ModelSelectionExperiment:
             res = self.validator.evaluate_holdout(model, self.df)
             self.holdout_results[name] = res
             print(res.summary(), flush=True)
+            # importance of the end model: rmse growth when a feature is shuffled
+            self.importances[name] = permutation_importance(
+                model, val, random_state=self.random_state
+            )
             fitted[name] = model  # trained on months before 33
         self.best_name = min(
             self.holdout_results, key=lambda n: self.holdout_results[n].mean
         )
         self.holdout_model = fitted[self.best_name]
         print(f"best model on month 33: {self.best_name}")
+        table = pd.DataFrame(self.importances)
+        table.to_csv(self.report_dir / "feature_importance_models.csv")
+        print("\npermutation importance (rmse growth), top 15 of the best model")
+        print(table.sort_values(self.best_name, ascending=False).head(15).round(4))
         return self
 
     def plot_holdout(self):
@@ -142,6 +169,40 @@ class ModelSelectionExperiment:
             self.report_dir / "holdout_predictions.csv", index=False
         )
         print(f"saved {path}")
+        return self
+
+    def explain(self):
+        """SHAP of the best model: all features + two single predictions of month 33."""
+        print("\n=== 5a. SHAP explanations ===")
+        model, val = self.holdout_model, self.holdout_val
+        train, _ = self.validator.holdout_split(self.df)
+        explainer = ShapExplainer(model, train, random_state=self.random_state)
+        explainer.summary_plot(
+            val, self.report_dir / "shap_summary.png", self.random_state
+        )
+        err = (model.predict(val) - val[TARGET].to_numpy()) ** 2
+        examples = {
+            "largest_error": val.iloc[[err.argmax()]],
+            "sold_pair": val[val[TARGET] > 0].sample(1, random_state=self.random_state),
+        }
+        for kind, row in examples.items():
+            r = row.iloc[0]
+            title = (
+                f"{kind}: shop {r['shop_id']}, item {r['item_id']}, "
+                f"actual {r[TARGET]:.0f}"
+            )
+            text = explainer.explain_row(
+                row, self.report_dir / f"shap_{kind}.png", title
+            )
+            print(f"{title}\n{text}")
+        return self
+
+    def analyze_errors(self):
+        print("\n=== 5b. error analysis ===")
+        val = self.holdout_val
+        report = ErrorAnalysis(val, self.holdout_model.predict(val)).report()
+        (self.report_dir / "error_analysis.txt").write_text(report, encoding="utf-8")
+        print(report)
         return self
 
     def fit_final(self):
@@ -211,9 +272,9 @@ class ModelSelectionExperiment:
 
     def run(self, submission=False):
         start = time.perf_counter()
-        self.load()
+        self.load().feature_relevance()  # Boruta
         self.compare_defaults().tune().compare_tuned().check_holdout().save()
-        self.plot_holdout().fit_final()
+        self.plot_holdout().explain().analyze_errors().fit_final()  # SHAP, error analysis
         if submission:
             self.make_submission()
         print(f"\ndone in {(time.perf_counter() - start) / 60:.1f} min")
@@ -223,7 +284,7 @@ class ModelSelectionExperiment:
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument(
-        "--trials", type=int, default=8, help="random search trials per model"
+        "--trials", type=int, default=8, help="hyperopt trials per model"
     )
     parser.add_argument("--window", type=int, default=12, help="train months per fold")
     parser.add_argument("--models", nargs="+", default=list(MODELS))
