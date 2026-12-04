@@ -7,8 +7,8 @@ from sklearn.model_selection import ParameterSampler
 class RandomSearchTuner:
     """Random search over model_cls.param_space.
 
-    Every candidate is scored with validator.cross_validate (mean RMSE over the
-    folds), so tuning never sees the holdout month.
+    Every candidate is scored with validator.cross_validate (weighted mean RMSE
+    over the folds, later months weigh more), so tuning never sees the holdout month.
     The default parameters are always tried first, so tuning can't end up worse.
     """
 
@@ -50,14 +50,16 @@ class RandomSearchTuner:
             self.results.append(res)
             if self.verbose:
                 print(
-                    f"[{self.model_cls.name} {i}/{self.n_trials}]"
-                    f"rmse {res.mean:.4f} +- {res.std:.4f} ({res.fit_seconds:.0f}s) {params}"
+                    f"[{self.model_cls.name} {i}/{self.n_trials}] "
+                    f"rmse {res.weighted_mean:.4f} (mean {res.mean:.4f} +- {res.std:.4f})"
+                    f" ({res.fit_seconds:.0f}s) {params}",
+                    flush=True,
                 )
         return self
 
     @property
     def best(self):
-        return min(self.results, key=lambda r: r.mean)
+        return min(self.results, key=lambda r: r.weighted_mean)
 
     @property
     def best_params(self):
@@ -68,7 +70,13 @@ class RandomSearchTuner:
 
     def history(self):
         rows = [
-            {"model": r.model, "rmse_mean": r.mean, "rmse_std": r.std, **r.params}
+            {
+                "model": r.model,
+                "rmse_weighted": r.weighted_mean,
+                "rmse_mean": r.mean,
+                "rmse_std": r.std,
+                **r.params,
+            }
             for r in self.results
         ]
-        return pd.DataFrame(rows).sort_values("rmse_mean")
+        return pd.DataFrame(rows).sort_values("rmse_weighted")

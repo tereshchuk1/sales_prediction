@@ -92,13 +92,15 @@ class FeatureBuilder:
         last_sale = self.take_from_past(df, group, sold, "last_sale")
         df[name] = (df[BLOCK] - last_sale).astype("float32")
 
-    @staticmethod
-    def add_age(df, col, name):
-        # months since the first sale of an item / shop (NaN = cold start);
-        # first sales in month b or later give age <= 0 and are masked, so no future info
-        first_sale = df[df[TARGET] > 0].groupby(col)[BLOCK].min()
-        age = df[BLOCK] - df[col].map(first_sale)
-        df[name] = age.where(age > 0).astype("float32")
+    def add_age(self, df, col, name):
+        # months since the first sale of an item / shop, only months before b
+        # are used (NaN = no sales before b, cold start)
+        sold = df.loc[df[TARGET] > 0, [col, BLOCK]].drop_duplicates()
+        sold = sold.sort_values(BLOCK)
+        # first sale among the months up to this one
+        sold["first_sale"] = sold.groupby(col)[BLOCK].cummin()
+        first_sale = self.take_from_past(df, [col], sold, "first_sale")
+        df[name] = (df[BLOCK] - first_sale).astype("float32")
 
     def add_calendar(self, df):
         # calendar features as weekends, holidays etc
@@ -113,7 +115,7 @@ class FeatureBuilder:
                     "quarter": start.quarter,
                     "year": start.year,
                     "days_in_month": len(days),
-                    "n_weekend_days": (days.dayofweek >= 5).sum(),
+                    "n_weekend_days": (days.day_of_week >= 5).sum(),
                     "n_holidays": HOLIDAYS.get(start.month, 0),
                     "week_of_year": start.isocalendar()[1],
                 }
@@ -200,8 +202,9 @@ class FeatureBuilder:
         df = self.add_lifecycle_features(df)
         df = self.add_calendar(df)  # 6. calendar
 
-        # never use the current month price
-        df = df.drop(columns=["price", "log_price"])
+        # never use the current month price;
+        # category id is only needed for the category aggregates above
+        df = df.drop(columns=["price", "log_price", "item_category_id"])
         df = df[df[BLOCK] >= self.start_block]
 
         float_cols = df.select_dtypes("float64").columns

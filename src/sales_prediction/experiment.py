@@ -5,9 +5,14 @@ Run: uv run python -m sales_prediction.experiment [--trials 8] [--submission]
 Stages
     1. all models with default parameters, 3-fold time CV (validation months 30, 31, 32)
     2. random search for every model, 2-fold time CV (months 31, 32) to save time
-    3. tuned models again on the 3-fold CV -> the best model is chosen by mean RMSE
-    4. every tuned model is checked once on the holdout month 33 (not used for choosing)
-    5. (optional) the best model is trained on months up to 33 and predicts month 34
+    3. tuned models again on the 3-fold CV (weighted mean RMSE, weights 1, 2, 3:
+       the easy july counts less)
+    4. every tuned model is checked on the holdout month 33 and the best model
+       is chosen by it: october is the closest month to the test month november
+    5. best model on month 33: prediction vs actual plot; then it is trained on
+       the last months up to 33 and saved to models
+
+The error is measured only on the (shop, item) pairs of the test file.
 """
 
 import argparse
@@ -16,10 +21,12 @@ import time
 import warnings
 from pathlib import Path
 
+import joblib
 import pandas as pd
 
 from sales_prediction.models import MODELS
-from sales_prediction.split import BLOCK
+from sales_prediction.plots import plot_prediction_vs_actual
+from sales_prediction.split import BLOCK, TARGET
 from sales_prediction.tuning import RandomSearchTuner
 from sales_prediction.validation import Validator
 
@@ -30,21 +37,29 @@ class ModelSelectionExperiment:
     def __init__(
         self,
         features_path="data/features.parquet",
+        ids_path="data/test_ids.parquet",
         report_dir="reports",
+        model_dir="models",
         models=tuple(MODELS),
         window=12,
         n_trials=8,
         random_state=42,
     ):
         self.features_path = features_path
+        self.ids_path = ids_path
         self.report_dir = Path(report_dir)
+        self.model_dir = Path(model_dir)
         self.model_classes = {name: MODELS[name] for name in models}
         self.n_trials = n_trials
         self.random_state = random_state
         # sliding window of 12 months: same train size in every fold,
         # keeps one full seasonal cycle and keeps training time reasonable
-        self.validator = Validator(n_splits=3, window=window)
-        self.tune_validator = Validator(n_splits=2, window=window)
+        # the error is measured on the pairs of the test file, like the submission
+        test_pairs = pd.read_parquet(ids_path)[["shop_id", "item_id"]]
+        self.validator = Validator(n_splits=3, window=window, eval_pairs=test_pairs)
+        self.tune_validator = Validator(
+            n_splits=2, window=window, eval_pairs=test_pairs
+        )
         self.default_results = {}
         self.tuners = {}
         self.tuned_results = {}
@@ -54,6 +69,7 @@ class ModelSelectionExperiment:
         self.df = pd.read_parquet(self.features_path)
         print(f"features: {self.df.shape}")
         print(self.validator.describe(self.df))
+        self.report_dir.mkdir(exist_ok=True)
         return self
 
     def compare_defaults(self):
@@ -76,7 +92,8 @@ class ModelSelectionExperiment:
             )
             self.tuners[name] = tuner.fit(self.df)
             print(
-                f"  best {name}: {tuner.best.mean:.4f} {tuner.best_params}", flush=True
+                f"  best {name}: {tuner.best.weighted_mean:.4f} {tuner.best_params}",
+                flush=True,
             )
         return self
 
@@ -95,32 +112,58 @@ class ModelSelectionExperiment:
                 res = self.validator.cross_validate(model, self.df)
             self.tuned_results[name] = res
             print(res.summary(), flush=True)
-        self.best_name = min(
-            self.tuned_results, key=lambda n: self.tuned_results[n].mean
-        )
-        print(f"best model by CV: {self.best_name}")
         return self
 
     def check_holdout(self):
         print("\n=== 4. holdout month 33 ===")
+        _, val = self.validator.holdout_split(self.df)
+        self.holdout_val = val = self.validator.scored_rows(val)
+        fitted = {}
         for name in self.model_classes:
-            res = self.validator.evaluate_holdout(self.best_model(name), self.df)
+            model = self.best_model(name)
+            res = self.validator.evaluate_holdout(model, self.df)
             self.holdout_results[name] = res
             print(res.summary(), flush=True)
+            fitted[name] = model  # trained on months before 33
+        self.best_name = min(
+            self.holdout_results, key=lambda n: self.holdout_results[n].mean
+        )
+        self.holdout_model = fitted[self.best_name]
+        print(f"best model on month 33: {self.best_name}")
         return self
 
-    def make_submission(self, ids_path="data/test_ids.parquet"):
-        print("\n=== 5. submission ===")
-        test_block = self.validator.holdout_month + 1
-        train = self.df[self.df[BLOCK] <= self.validator.holdout_month]
+    def plot_holdout(self):
+        """Prediction vs actual of the best model on month 33 (test pairs only)."""
+        val = self.holdout_val
+        pred = self.holdout_model.predict(val)
+        path = self.report_dir / "holdout_prediction_vs_actual.png"
+        plot_prediction_vs_actual(val, pred, path, f"{self.best_name}, month 33")
+        val[["shop_id", "item_id", TARGET]].assign(prediction=pred).to_csv(
+            self.report_dir / "holdout_predictions.csv", index=False
+        )
+        print(f"saved {path}")
+        return self
+
+    def fit_final(self):
+        """Best model trained on the last `window` months up to 33, saved to disk."""
+        print("\n=== 5. final model ===")
+        last = self.validator.holdout_month
+        train = self.df[self.df[BLOCK] <= last]
         if self.validator.window:
-            train = train[
-                train[BLOCK] > self.validator.holdout_month - self.validator.window
-            ]
-        test = self.df[self.df[BLOCK] == test_block]
-        model = self.best_model(self.best_name).fit(train)
-        pred = test[["shop_id", "item_id"]].assign(item_cnt_month=model.predict(test))
-        ids = pd.read_parquet(ids_path)
+            train = train[train[BLOCK] > last - self.validator.window]
+        self.final_model = self.best_model(self.best_name).fit(train)
+        self.model_dir.mkdir(exist_ok=True)
+        path = self.model_dir / f"{self.best_name}.joblib"
+        joblib.dump(self.final_model, path)
+        print(f"saved {path} (train months {train[BLOCK].min()}-{last})")
+        return self
+
+    def make_submission(self):
+        test = self.df[self.df[BLOCK] == self.validator.holdout_month + 1]
+        pred = test[["shop_id", "item_id"]].assign(
+            item_cnt_month=self.final_model.predict(test)
+        )
+        ids = pd.read_parquet(self.ids_path)
         sub = ids.merge(pred, on=["shop_id", "item_id"], how="left")
         # all test pairs are in the grid, but be safe
         sub["item_cnt_month"] = sub["item_cnt_month"].fillna(0)
@@ -139,15 +182,19 @@ class ModelSelectionExperiment:
             )
             row = {
                 "model": name,
-                "cv_default": d.mean,
-                "cv_tuned": t.mean,
-                "cv_tuned_std": t.std,
-                **{f"fold_{f.val_month}": f.score for f in t.folds},
+                # main estimate: october, the closest month to the test
                 "holdout_33": h.mean if h else None,
+                "cv_weighted": t.weighted_mean,
+                "cv_mean": t.mean,
+                "cv_std": t.std,
+                "cv_worst": t.worst,
+                "cv_default_weighted": d.weighted_mean,
+                **{f"fold_{f.val_month}": f.score for f in t.folds},
                 "fit_seconds_3_folds": t.fit_seconds,
             }
             rows.append(row)
-        return pd.DataFrame(rows).sort_values("cv_tuned").reset_index(drop=True)
+        sort_by = "holdout_33" if self.holdout_results else "cv_weighted"
+        return pd.DataFrame(rows).sort_values(sort_by).reset_index(drop=True)
 
     def save(self):
         self.report_dir.mkdir(exist_ok=True)
@@ -164,7 +211,9 @@ class ModelSelectionExperiment:
 
     def run(self, submission=False):
         start = time.perf_counter()
-        self.load().compare_defaults().tune().compare_tuned().check_holdout().save()
+        self.load()
+        self.compare_defaults().tune().compare_tuned().check_holdout().save()
+        self.plot_holdout().fit_final()
         if submission:
             self.make_submission()
         print(f"\ndone in {(time.perf_counter() - start) / 60:.1f} min")

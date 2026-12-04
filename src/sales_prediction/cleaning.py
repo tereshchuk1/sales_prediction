@@ -116,22 +116,7 @@ class DataCleaner:
         shops["channel"] = "Offline"
         shops.loc[shops["city"] == "Online", "channel"] = "Online"
         shops.loc[shops["city"] == "Mobile trade", "channel"] = "Mobile trade"
-        shops["is_online"] = (shops["channel"] == "Online").astype(int)
-        # non-standard formats with high sales per pair
-        shops["is_mobile_trade"] = (shops["channel"] == "Mobile trade").astype(int)
-        shops["is_sale_point"] = (
-            shops["shop_name"].str.contains("Распродажа").astype(int)
-        )
-        return shops[
-            [
-                "shop_id",
-                "city",
-                "channel",
-                "is_online",
-                "is_mobile_trade",
-                "is_sale_point",
-            ]
-        ]
+        return shops[["shop_id", "city", "channel"]]
 
     def prepare_items(self, items, categories):
         items = items.merge(categories, on="item_category_id")

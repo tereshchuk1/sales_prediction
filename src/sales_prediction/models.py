@@ -12,6 +12,7 @@ from scipy.stats import loguniform, randint, uniform
 from sklearn.ensemble import RandomForestRegressor
 from sklearn.kernel_approximation import Nystroem
 from sklearn.linear_model import LinearRegression, Ridge
+from sklearn.neural_network import MLPRegressor
 from sklearn.pipeline import make_pipeline
 from sklearn.svm import LinearSVR
 from xgboost import XGBRegressor
@@ -72,19 +73,44 @@ class SalesModel(ABC):
         return f"{type(self).__name__}({self.params})"
 
 
-class LastMonthBaseline(SalesModel):
-    """Prediction = sales of the pair in the previous month (0 if none)."""
+class LagBaseline(SalesModel):
+    """Naive forecast without training: mean of past sales of the pair.
 
-    name = "baseline_lag1"
+    lag_cols - lag features to average, NaN (pair not in the grid) counts as 0
+    """
+
+    lag_cols: ClassVar[list] = []
 
     def fit(self, train):
         return self
 
     def predict(self, df):
-        return np.clip(df["cnt_lag_1"].fillna(0).to_numpy(), *CLIP)
+        pred = df[self.lag_cols].fillna(0).mean(axis=1)
+        return np.clip(pred.to_numpy(), *CLIP)
 
     def build(self):
         return None
+
+
+class LastMonthBaseline(LagBaseline):
+    """Prediction = sales of the pair in the previous month."""
+
+    name = "baseline_lag1"
+    lag_cols: ClassVar[list] = ["cnt_lag_1"]
+
+
+class LastYearBaseline(LagBaseline):
+    """Prediction = sales of the pair in the same month a year ago (seasonality)."""
+
+    name = "baseline_lag12"
+    lag_cols: ClassVar[list] = ["cnt_lag_12"]
+
+
+class RecentMeanBaseline(LagBaseline):
+    """Prediction = mean sales of the pair over the last 3 months."""
+
+    name = "baseline_mean3"
+    lag_cols: ClassVar[list] = ["cnt_lag_1", "cnt_lag_2", "cnt_lag_3"]
 
 
 class LinearRegressionModel(SalesModel):
@@ -138,6 +164,39 @@ class SVRModel(SalesModel):
                 max_iter=5000,
                 random_state=self.random_state,
             ),
+        )
+
+
+class MLPModel(SalesModel):
+    """Small neural network (multi-layer perceptron).
+
+    Same preprocessing as the linear model. Trained with mini-batches, so it
+    can use much more rows than SVR. Stops when the score on a 10% part of the
+    train rows stops improving.
+    """
+
+    name = "mlp"
+    default_params: ClassVar[dict] = {
+        "hidden_layer_sizes": (64, 32),
+        "alpha": 1e-4,
+        "learning_rate_init": 1e-3,
+    }
+    param_space: ClassVar[dict] = {
+        "hidden_layer_sizes": [(32,), (64, 32), (128, 64)],
+        "alpha": loguniform(1e-5, 1e-2),
+        "learning_rate_init": loguniform(1e-4, 1e-2),
+    }
+    preprocessing: ClassVar[dict] = {"fill_na": True, "scale": True, "one_hot": True}
+    max_train_rows = 1_000_000
+
+    def build(self):
+        return MLPRegressor(
+            **self.params,
+            batch_size=1024,
+            max_iter=30,
+            early_stopping=True,
+            n_iter_no_change=3,
+            random_state=self.random_state,
         )
 
 
@@ -215,8 +274,11 @@ MODELS = {
     cls.name: cls
     for cls in [
         LastMonthBaseline,
+        LastYearBaseline,
+        RecentMeanBaseline,
         LinearRegressionModel,
         SVRModel,
+        MLPModel,
         RandomForestModel,
         XGBoostModel,
     ]
