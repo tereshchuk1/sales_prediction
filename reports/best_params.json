@@ -1,0 +1,38 @@
+{
+  "baseline_lag1": {},
+  "baseline_lag12": {},
+  "baseline_mean3": {},
+  "linear_regression": {
+    "alpha": 100.0
+  },
+  "svr": {
+    "C": 0.10934370255019228,
+    "epsilon": 0.1,
+    "gamma": 0.0010024108049929295,
+    "n_components": 300
+  },
+  "mlp": {
+    "hidden_layer_sizes": [
+      128,
+      64
+    ],
+    "alpha": 0.0005523581568630715,
+    "learning_rate_init": 0.0014413170599010766
+  },
+  "random_forest": {
+    "n_estimators": 100,
+    "max_depth": 14,
+    "min_samples_leaf": 20,
+    "max_features": 0.5,
+    "max_samples": 0.2
+  },
+  "xgboost": {
+    "n_estimators": 200,
+    "learning_rate": 0.06838054541451417,
+    "max_depth": 10,
+    "min_child_weight": 100,
+    "subsample": 0.8677750850829161,
+    "colsample_bytree": 0.5288877921054853,
+    "reg_lambda": 0.1144736681171855
+  }
+}
