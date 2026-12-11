@@ -8,7 +8,8 @@ from abc import ABC, abstractmethod
 from typing import ClassVar
 
 import numpy as np
-from scipy.stats import loguniform, randint, uniform
+from hyperopt import hp
+from hyperopt.pyll import scope
 from sklearn.ensemble import RandomForestRegressor
 from sklearn.kernel_approximation import Nystroem
 from sklearn.linear_model import LinearRegression, Ridge
@@ -27,7 +28,7 @@ class SalesModel(ABC):
     Subclasses set:
         name - short name for reports
         default_params - hyperparameters used without tuning
-        param_space - distributions for random search
+        param_space - hyperopt search space
         preprocessing - kwargs for Preprocessor
         max_train_rows - train rows are randomly sampled down to this (None = all)
     """
@@ -118,7 +119,9 @@ class LinearRegressionModel(SalesModel):
 
     name = "linear_regression"
     default_params: ClassVar[dict] = {"alpha": 0.0}
-    param_space: ClassVar[dict] = {"alpha": [0.0, 0.1, 1.0, 10.0, 100.0, 1000.0]}
+    param_space: ClassVar[dict] = {
+        "alpha": hp.choice("alpha", [0.0, 0.1, 1.0, 10.0, 100.0, 1000.0])
+    }
     preprocessing: ClassVar[dict] = {"fill_na": True, "scale": True, "one_hot": True}
     max_train_rows = 2_000_000
 
@@ -139,10 +142,10 @@ class SVRModel(SalesModel):
         "n_components": 300,
     }
     param_space: ClassVar[dict] = {
-        "C": loguniform(0.01, 10),
-        "epsilon": [0.0, 0.05, 0.1, 0.3],
-        "gamma": loguniform(1e-3, 1e-1),
-        "n_components": [200, 300, 500],
+        "C": hp.loguniform("C", np.log(0.01), np.log(10)),
+        "epsilon": hp.choice("epsilon", [0.0, 0.05, 0.1, 0.3]),
+        "gamma": hp.loguniform("gamma", np.log(1e-3), np.log(1e-1)),
+        "n_components": hp.choice("n_components", [200, 300, 500]),
     }
     preprocessing: ClassVar[dict] = {"fill_na": True, "scale": True, "one_hot": True}
     max_train_rows = 200_000
@@ -182,9 +185,13 @@ class MLPModel(SalesModel):
         "learning_rate_init": 1e-3,
     }
     param_space: ClassVar[dict] = {
-        "hidden_layer_sizes": [(32,), (64, 32), (128, 64)],
-        "alpha": loguniform(1e-5, 1e-2),
-        "learning_rate_init": loguniform(1e-4, 1e-2),
+        "hidden_layer_sizes": hp.choice(
+            "hidden_layer_sizes", [(32,), (64, 32), (128, 64)]
+        ),
+        "alpha": hp.loguniform("alpha", np.log(1e-5), np.log(1e-2)),
+        "learning_rate_init": hp.loguniform(
+            "learning_rate_init", np.log(1e-4), np.log(1e-2)
+        ),
     }
     preprocessing: ClassVar[dict] = {"fill_na": True, "scale": True, "one_hot": True}
     max_train_rows = 1_000_000
@@ -212,11 +219,11 @@ class RandomForestModel(SalesModel):
         "max_samples": 0.2,
     }
     param_space: ClassVar[dict] = {
-        "n_estimators": randint(50, 200),
-        "max_depth": [8, 10, 12, 14, 16, 20],
-        "min_samples_leaf": [5, 10, 20, 50, 100],
-        "max_features": [0.3, 0.5, 0.7, "sqrt"],
-        "max_samples": [0.1, 0.2, 0.3],
+        "n_estimators": scope.int(hp.quniform("n_estimators", 50, 200, 10)),
+        "max_depth": hp.choice("max_depth", [8, 10, 12, 14, 16, 20]),
+        "min_samples_leaf": hp.choice("min_samples_leaf", [5, 10, 20, 50, 100]),
+        "max_features": hp.choice("max_features", [0.3, 0.5, 0.7, "sqrt"]),
+        "max_samples": hp.choice("max_samples", [0.1, 0.2, 0.3]),
     }
     preprocessing: ClassVar[dict] = {"fill_na": True}
     max_train_rows = 1_000_000
@@ -241,13 +248,13 @@ class XGBoostModel(SalesModel):
         "reg_lambda": 1.0,
     }
     param_space: ClassVar[dict] = {
-        "n_estimators": randint(200, 600),
-        "learning_rate": loguniform(0.02, 0.2),
-        "max_depth": randint(5, 11),
-        "min_child_weight": [1, 10, 50, 100, 300],
-        "subsample": uniform(0.6, 0.4),
-        "colsample_bytree": uniform(0.4, 0.6),
-        "reg_lambda": loguniform(0.1, 10),
+        "n_estimators": scope.int(hp.quniform("n_estimators", 200, 600, 50)),
+        "learning_rate": hp.loguniform("learning_rate", np.log(0.02), np.log(0.2)),
+        "max_depth": scope.int(hp.quniform("max_depth", 5, 10, 1)),
+        "min_child_weight": hp.choice("min_child_weight", [1, 10, 50, 100, 300]),
+        "subsample": hp.uniform("subsample", 0.6, 1.0),
+        "colsample_bytree": hp.uniform("colsample_bytree", 0.4, 1.0),
+        "reg_lambda": hp.loguniform("reg_lambda", np.log(0.1), np.log(10)),
     }
     preprocessing: ClassVar[dict] = {}
     max_train_rows = None
