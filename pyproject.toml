@@ -10,6 +10,7 @@ requires-python = ">=3.12"
 dependencies = [
     "boruta>=0.4.3",
     "hyperopt>=0.3.0",
+    "mlflow>=3.19.0",
     "plotly>=7.1.0",
     "pyarrow>=26.0.1",
     "ruff>=0.17.4",
