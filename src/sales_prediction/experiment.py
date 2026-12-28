@@ -11,11 +11,16 @@ Stages
     4. every tuned model is checked on the holdout month 33 and the best model
        is chosen by it: october is the closest month to the test month november;
        permutation importance of every tuned model on this month
-    5. best model on month 33: prediction vs actual plot, SHAP explanations,
-       error analysis; then it is trained on the last months up to 33 and saved
-       to models
+       --final-model NAME takes this model instead of the best one
+    5. feature selection for the best model: features useless for this model are
+       dropped if the model trained again without them is not worse on the CV and
+       on month 33
+    6. best model on month 33: prediction vs actual and residual plots, SHAP
+       explanations, error analysis; then it is trained on the last months up to
+       33 and saved to models
 
-The error is measured only on the (shop, item) pairs of the test file.
+The error is measured only on the (shop, item) pairs of the test file. Month 33 has
+all of them: a pair whose item was not sold in october has 0 sales.
 """
 
 import argparse
@@ -30,11 +35,12 @@ import pandas as pd
 from sales_prediction.analysis import (
     BorutaSelector,
     ErrorAnalysis,
+    FeatureSelector,
     ShapExplainer,
     permutation_importance,
 )
 from sales_prediction.models import MODELS
-from sales_prediction.plots import plot_prediction_vs_actual
+from sales_prediction.plots import plot_prediction_vs_actual, plot_residuals
 from sales_prediction.split import BLOCK, TARGET
 from sales_prediction.tuning import HyperoptTuner
 from sales_prediction.validation import Validator
@@ -47,13 +53,16 @@ class ModelSelectionExperiment:
         self,
         features_path="data/features.parquet",
         ids_path="data/test_ids.parquet",
+        holdout_path="data/holdout.parquet",
         report_dir="reports",
         model_dir="models",
         models=tuple(MODELS),
         window=12,
         n_trials=8,
         random_state=42,
+        final_name=None,
     ):
+        self.final_name = final_name  # None = the best model on month 33
         self.features_path = features_path
         self.ids_path = ids_path
         self.report_dir = Path(report_dir)
@@ -65,7 +74,12 @@ class ModelSelectionExperiment:
         # keeps one full seasonal cycle and keeps training time reasonable
         # the error is measured on the pairs of the test file, like the submission
         test_pairs = pd.read_parquet(ids_path)[["shop_id", "item_id"]]
-        self.validator = Validator(n_splits=3, window=window, eval_pairs=test_pairs)
+        # october with all test pairs, not only with the items sold in october
+        holdout = pd.read_parquet(holdout_path)
+        self.in_grid = holdout.pop("in_grid").to_numpy()
+        self.validator = Validator(
+            n_splits=3, window=window, eval_pairs=test_pairs, holdout=holdout
+        )
         self.tune_validator = Validator(
             n_splits=2, window=window, eval_pairs=test_pairs
         )
@@ -74,6 +88,7 @@ class ModelSelectionExperiment:
         self.tuned_results = {}
         self.holdout_results = {}
         self.importances = {}
+        self.drop_features = []
 
     def load(self):
         self.df = pd.read_parquet(self.features_path)
@@ -148,23 +163,52 @@ class ModelSelectionExperiment:
                 model, val, random_state=self.random_state
             )
             fitted[name] = model  # trained on months before 33
-        self.best_name = min(
-            self.holdout_results, key=lambda n: self.holdout_results[n].mean
-        )
+        best = min(self.holdout_results, key=lambda n: self.holdout_results[n].mean)
+        self.best_name = self.final_name or best
         self.holdout_model = fitted[self.best_name]
-        print(f"best model on month 33: {self.best_name}")
+        print(f"best model on month 33: {best}, used further: {self.best_name}")
         table = pd.DataFrame(self.importances)
         table.to_csv(self.report_dir / "feature_importance_models.csv")
         print("\npermutation importance (rmse growth), top 15 of the best model")
         print(table.sort_values(self.best_name, ascending=False).head(15).round(4))
         return self
 
+    def selected_model(self, random_state=None, drop_features=None):
+        """New best model with tuned params and only the selected features."""
+        return self.model_classes[self.best_name](
+            random_state=self.random_state if random_state is None else random_state,
+            drop_features=self.drop_features
+            if drop_features is None
+            else drop_features,
+            **self.best_model(self.best_name).get_params(),
+        )
+
+    def select_features(self):
+        print("\n=== 5. feature selection for the best model ===")
+        selector = FeatureSelector(self.selected_model, self.validator).fit(self.df)
+        selector.importance.to_csv(self.report_dir / "feature_selection_importance.csv")
+        selector.results.to_csv(self.report_dir / "feature_selection.csv", index=False)
+        table = selector.results.groupby("features")[["cv_weighted", "holdout_33"]]
+        print(table.agg(["mean", "std"]).round(4).to_string())
+        print(f"dropped {len(selector.dropped)}: {selector.dropped}")
+        self.drop_features = selector.dropped
+        if self.drop_features:
+            train, _ = self.validator.holdout_split(self.df)
+            self.holdout_model = self.selected_model().fit(train)
+        return self
+
     def plot_holdout(self):
-        """Prediction vs actual of the best model on month 33 (test pairs only)."""
+        """Predictions of the best model on month 33: vs actual and residuals."""
         val = self.holdout_val
         pred = self.holdout_model.predict(val)
         path = self.report_dir / "holdout_prediction_vs_actual.png"
         plot_prediction_vs_actual(val, pred, path, f"{self.best_name}, month 33")
+        plot_residuals(
+            val,
+            pred,
+            self.report_dir / "holdout_residuals.png",
+            f"{self.best_name}, month 33",
+        )
         val[["shop_id", "item_id", TARGET]].assign(prediction=pred).to_csv(
             self.report_dir / "holdout_predictions.csv", index=False
         )
@@ -173,13 +217,13 @@ class ModelSelectionExperiment:
 
     def explain(self):
         """SHAP of the best model: all features + two single predictions of month 33."""
-        print("\n=== 5a. SHAP explanations ===")
+        print("\n=== 6a. SHAP explanations ===")
         model, val = self.holdout_model, self.holdout_val
         train, _ = self.validator.holdout_split(self.df)
         explainer = ShapExplainer(model, train, random_state=self.random_state)
-        explainer.summary_plot(
-            val, self.report_dir / "shap_summary.png", self.random_state
-        )
+        rows, values = explainer.explain_sample(val, self.random_state)
+        explainer.summary_plot(values, self.report_dir / "shap_summary.png")
+        explainer.dependence_plot(rows, values, self.report_dir / "shap_dependence.png")
         err = (model.predict(val) - val[TARGET].to_numpy()) ** 2
         examples = {
             "largest_error": val.iloc[[err.argmax()]],
@@ -198,21 +242,22 @@ class ModelSelectionExperiment:
         return self
 
     def analyze_errors(self):
-        print("\n=== 5b. error analysis ===")
+        print("\n=== 6b. error analysis ===")
         val = self.holdout_val
-        report = ErrorAnalysis(val, self.holdout_model.predict(val)).report()
+        pred = self.holdout_model.predict(val)
+        report = ErrorAnalysis(val, pred, self.in_grid).report()
         (self.report_dir / "error_analysis.txt").write_text(report, encoding="utf-8")
         print(report)
         return self
 
     def fit_final(self):
         """Best model trained on the last `window` months up to 33, saved to disk."""
-        print("\n=== 5. final model ===")
+        print("\n=== 6. final model ===")
         last = self.validator.holdout_month
         train = self.df[self.df[BLOCK] <= last]
         if self.validator.window:
             train = train[train[BLOCK] > last - self.validator.window]
-        self.final_model = self.best_model(self.best_name).fit(train)
+        self.final_model = self.selected_model().fit(train)
         self.model_dir.mkdir(exist_ok=True)
         path = self.model_dir / f"{self.best_name}.joblib"
         joblib.dump(self.final_model, path)
@@ -274,6 +319,7 @@ class ModelSelectionExperiment:
         start = time.perf_counter()
         self.load().feature_relevance()  # Boruta
         self.compare_defaults().tune().compare_tuned().check_holdout().save()
+        self.select_features()
         self.plot_holdout().explain().analyze_errors().fit_final()  # SHAP, error analysis
         if submission:
             self.make_submission()
@@ -289,9 +335,17 @@ def main():
     parser.add_argument("--window", type=int, default=12, help="train months per fold")
     parser.add_argument("--models", nargs="+", default=list(MODELS))
     parser.add_argument("--submission", action="store_true")
+    parser.add_argument(
+        "--final-model", choices=list(MODELS), help="default: best on month 33"
+    )
     args = parser.parse_args()
+    if args.final_model and args.final_model not in args.models:
+        parser.error("--final-model must be one of --models")
     ModelSelectionExperiment(
-        models=args.models, window=args.window, n_trials=args.trials
+        models=args.models,
+        window=args.window,
+        n_trials=args.trials,
+        final_name=args.final_model,
     ).run(submission=args.submission)
 
 

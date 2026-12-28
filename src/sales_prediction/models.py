@@ -18,7 +18,7 @@ from sklearn.pipeline import make_pipeline
 from sklearn.svm import LinearSVR
 from xgboost import XGBRegressor
 
-from sales_prediction.split import TARGET, Preprocessor
+from sales_prediction.split import ID_COLS, TARGET, Preprocessor
 from sales_prediction.validation import CLIP
 
 
@@ -31,6 +31,8 @@ class SalesModel(ABC):
         param_space - hyperopt search space
         preprocessing - kwargs for Preprocessor
         max_train_rows - train rows are randomly sampled down to this (None = all)
+
+    drop_features - features the model does not use (result of feature selection)
     """
 
     name = "model"
@@ -39,12 +41,13 @@ class SalesModel(ABC):
     preprocessing: ClassVar[dict] = {}
     max_train_rows = None
 
-    def __init__(self, random_state=42, **params):
+    def __init__(self, random_state=42, drop_features=(), **params):
         unknown = set(params) - set(self.default_params)
         if unknown:
             raise ValueError(f"{self.name}: unknown params {unknown}")
         self.params = {**self.default_params, **params}
         self.random_state = random_state
+        self.drop_features = list(drop_features)
 
     def get_params(self):
         return dict(self.params)
@@ -56,7 +59,9 @@ class SalesModel(ABC):
 
     def fit(self, train):
         train = self._sample(train)
-        self.preprocessor = Preprocessor(**self.preprocessing).fit(train)
+        self.preprocessor = Preprocessor(
+            **self.preprocessing, drop_cols=ID_COLS + self.drop_features
+        ).fit(train)
         X = self.preprocessor.transform(train)
         self.estimator = self.build()
         self.estimator.fit(X, train[TARGET].to_numpy("float32"))

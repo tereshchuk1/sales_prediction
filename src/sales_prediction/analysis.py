@@ -86,6 +86,63 @@ def permutation_importance(model, df, n_rows=50_000, random_state=42):
     return pd.Series(result).sort_values(ascending=False)
 
 
+class FeatureSelector:
+    """Drops the features that are useless for one model and checks it by retraining.
+
+    1. permutation importance of the model on every CV month
+    2. candidates: rmse grows by less than max_growth in every month
+    3. the model is trained again without them, several random seeds (one seed is
+       noisy for a neural network); they are dropped if the mean rmse is not worse
+       both on the CV and on the holdout month
+
+    make_model(random_state, drop_features) returns a new model
+    """
+
+    def __init__(self, make_model, validator, max_growth=0.001, seeds=(42, 43, 44)):
+        self.make_model = make_model
+        self.validator = validator
+        self.max_growth = max_growth
+        self.seeds = seeds
+
+    def find_candidates(self, df):
+        table = {}
+        for train, val in self.validator.folds(df):
+            val = self.validator.scored_rows(val)
+            model = self.make_model(self.seeds[0], []).fit(train)
+            table[f"month_{val[BLOCK].iloc[0]}"] = permutation_importance(
+                model, val, n_rows=len(val), random_state=self.seeds[0]
+            )
+        self.importance = pd.DataFrame(table)
+        self.importance["candidate"] = (self.importance < self.max_growth).all(axis=1)
+        return list(self.importance.index[self.importance["candidate"]])
+
+    def fit(self, df):
+        candidates = self.find_candidates(df)
+        rows = []
+        for name, drop in [("all features", []), ("without useless", candidates)]:
+            for seed in self.seeds:
+                cv = self.validator.cross_validate(self.make_model(seed, drop), df)
+                holdout = self.validator.evaluate_holdout(
+                    self.make_model(seed, drop), df
+                )
+                rows.append(
+                    {
+                        "features": name,
+                        "n_dropped": len(drop),
+                        "seed": seed,
+                        "cv_weighted": cv.weighted_mean,
+                        **{f"fold_{f.val_month}": f.score for f in cv.folds},
+                        "holdout_33": holdout.mean,
+                    }
+                )
+                print(rows[-1], flush=True)
+        self.results = pd.DataFrame(rows)
+        means = self.results.groupby("features")[["cv_weighted", "holdout_33"]].mean()
+        better = (means.loc["without useless"] <= means.loc["all features"]).all()
+        self.dropped = candidates if better else []
+        return self
+
+
 class ShapExplainer:
     """SHAP values of a fitted SalesModel: how every feature moves a prediction.
 
@@ -102,18 +159,47 @@ class ShapExplainer:
             self.n_summary = 2000
         else:  # svr, mlp: model-agnostic explainer, slow -> fewer rows
             self.explainer = shap.Explainer(model.estimator.predict, X_bg[:50])
-            self.n_summary = 200
+            self.n_summary = 1000
 
     def explain(self, rows):
         values = self.explainer(self.model.preprocessor.transform(rows))
         values.feature_names = self.model.preprocessor.feature_names
         return values
 
-    def summary_plot(self, rows, path, random_state=42):
+    def explain_sample(self, rows, random_state=42):
+        """Random rows and their SHAP values, for the plots over many rows."""
         rows = rows.sample(min(self.n_summary, len(rows)), random_state=random_state)
-        shap.plots.beeswarm(self.explain(rows), max_display=20, show=False)
+        return rows, self.explain(rows)
+
+    def summary_plot(self, values, path):
+        shap.plots.beeswarm(values, max_display=20, show=False)
         plt.gcf().savefig(path, dpi=120, bbox_inches="tight")
         plt.close("all")
+
+    def dependence_plot(self, rows, values, path, n_features=6):
+        """SHAP value against the feature value for the strongest numeric features.
+
+        x = original values from rows (the model may see scaled ones). Rows without
+        a value (NaN) have no place on the x axis, their share is in the title.
+        Flags and features that are constant in this month have no shape to show.
+        """
+        strength = pd.Series(np.abs(values.values).mean(0), index=values.feature_names)
+        num_cols = [
+            c for c in self.model.preprocessor.num_cols if rows[c].nunique() > 2
+        ]
+        top = strength[num_cols].nlargest(n_features).index
+        fig, axes = plt.subplots(2, -(-n_features // 2), figsize=(15, 8))
+        for ax, name in zip(axes.flat, top):
+            x = rows[name].to_numpy("float32")
+            y = values.values[:, values.feature_names.index(name)]
+            ax.scatter(x, y, s=14, alpha=0.4, color="#257de0", linewidths=0)
+            ax.axhline(0, color="#9c9c9c", lw=1, ls="--")
+            ax.set_title(f"{name} (no value: {np.isnan(x).mean():.0%})", fontsize=11)
+            ax.set(xlabel="feature value", ylabel="SHAP value")
+            ax.spines[["top", "right"]].set_visible(False)
+        fig.tight_layout()
+        fig.savefig(path, dpi=120)
+        plt.close(fig)
 
     def explain_row(self, row, path, title):
         """Waterfall plot + text: contribution of every feature to one prediction."""
@@ -136,7 +222,8 @@ class ShapExplainer:
 class ErrorAnalysis:
     """Where the model makes its error on one month (rows with features + predictions)."""
 
-    def __init__(self, val, pred):
+    def __init__(self, val, pred, in_grid=None):
+        self.in_grid = in_grid  # False: item was not sold in this month at all
         self.df = val.assign(pred=pred, error=pred - val[TARGET].to_numpy())
         self.df["sq_error"] = self.df["error"] ** 2
         self.total_se = self.df["sq_error"].sum()
@@ -176,6 +263,15 @@ class ErrorAnalysis:
             "pair sold before",
         )
         return self.by_group(pd.Series(kind, index=self.df.index, name="history"))
+
+    def grid(self):
+        """Pairs of the month grid vs. test pairs added with 0 sales."""
+        kind = np.select(
+            [self.in_grid, self.df["item_is_new"] == 1],
+            ["in the grid", "added, item never sold before"],
+            "added, item sold before",
+        )
+        return self.by_group(pd.Series(kind, index=self.df.index, name="pair"))
 
     def influential(self):
         """Do a few rows make most of the error?"""
@@ -217,4 +313,6 @@ class ErrorAnalysis:
             "\n20 largest errors",
             self.top_errors().to_string(index=False),
         ]
+        if self.in_grid is not None:
+            parts[1:1] = ["\n0. Test pairs added to the month", self.grid().to_string()]
         return "\n".join(parts)

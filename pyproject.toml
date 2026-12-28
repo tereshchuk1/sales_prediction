@@ -1,7 +1,7 @@
 [project]
 name = "sales-prediction"
-version = "0.1.0"
-description = "Add your description here"
+version = "0.1.1"
+description = "Sales forecasting based on retail data"
 readme = "README.md"
 authors = [
     { name = "tereshchuk1", email = "pikilla2017@gmail.com" }
