@@ -1,4 +1,4 @@
-"""Prediction vs actual plot for the holdout month."""
+"""Plots of the predictions for the holdout month."""
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -83,5 +83,50 @@ def plot_prediction_vs_actual(val, pred, path, title):
     _style(ax, "Distribution of values")
 
     fig.tight_layout(rect=(0, 0, 1, 0.93))
+    fig.savefig(path, dpi=130)
+    plt.close(fig)
+
+
+def plot_residuals(val, pred, path, title):
+    """Residual (actual - prediction) against the prediction, > 0: predicted too little."""
+    resid = val["item_cnt_month"].to_numpy() - pred
+    fig, ax = plt.subplots(figsize=(10, 6))
+    # hundreds of thousands of points overlap, so color = number of pairs (log)
+    hexes = ax.hexbin(
+        pred,
+        resid,
+        gridsize=(40, 23),
+        extent=(0, 20, -20, 20),
+        bins="log",
+        mincnt=1,
+        cmap="Blues",
+        linewidths=0.2,
+    )
+    bar = fig.colorbar(hexes, ax=ax)
+    bar.set_label("number of pairs (log)", color=TEXT_2)
+    bar.outline.set_visible(False)
+
+    # mean residual by prediction: 0 everywhere = no systematic error
+    edges = [0, 0.1, 0.25, 0.5, 1, 2, 3, 5, 7, 10, 14, 20]
+    bins = pd.cut(pred, edges, include_lowest=True, labels=False)
+    g = pd.DataFrame({"bin": bins, "pred": pred, "resid": resid}).groupby("bin")
+    means = g.mean()[g.size() >= 30]  # a mean of a few pairs is noise
+    ax.plot(
+        means["pred"],
+        means["resid"],
+        color=ORANGE,
+        lw=2,
+        marker="o",
+        ms=6,
+        markeredgecolor="white",
+        label="mean residual (30+ pairs)",
+    )
+    ax.axhline(0, color=GRAY, lw=1, ls="--")
+    ax.set(xlabel="prediction", ylabel="residual = actual - prediction")
+    ax.set_xlim(0, 20)
+    ax.set_ylim(-20, 20)
+    ax.legend(frameon=False, loc="lower left")
+    _style(ax, f"{title}: residuals, {len(resid):,} pairs")
+    fig.tight_layout()
     fig.savefig(path, dpi=130)
     plt.close(fig)

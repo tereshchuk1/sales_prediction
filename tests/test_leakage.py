@@ -4,6 +4,8 @@
    features of months <= T must be identical (later months change nothing)
 2. Month as test: build month T like the kaggle test (only shop-item pairs),
    its features must be identical to the full build
+3. Holdout with all test pairs: same features and target as the full build for the
+   pairs of the grid, 0 sales for the others
 
 Runs on a few shops of the real data to stay fast, skipped without data/.
 """
@@ -72,4 +74,22 @@ def test_month_built_as_test_has_same_features(data, full, month):
     assert new.loc[new[BLOCK] == month, TARGET].isna().all()
     pd.testing.assert_frame_equal(
         features_until(new, month), features_until(full, month)
+    )
+
+
+def test_holdout_has_all_test_pairs(data, full):
+    _, test, _, _ = data
+    holdout = FeatureBuilder().build_holdout(*data)
+    pairs = ["shop_id", "item_id"]
+    assert len(holdout) == len(test)
+    assert not holdout.duplicated(pairs).any()
+
+    in_grid = holdout.pop("in_grid")
+    assert 0 < in_grid.sum() < len(holdout)
+    assert (holdout.loc[~in_grid, TARGET] == 0).all()
+
+    october = full[full[BLOCK] == 33].merge(test[pairs], on=pairs)
+    pd.testing.assert_frame_equal(
+        holdout[in_grid].sort_values(KEYS).reset_index(drop=True)[full.columns],
+        october.sort_values(KEYS).reset_index(drop=True),
     )

@@ -62,7 +62,7 @@ class Preprocessor:
       or one-hot columns if one_hot=True (better for linear models)
     - NaN -> median of train (only if fill_na=True, trees can work with NaN)
     - standard scaling (only if scale=True, needed for linear models and SVR, not for trees)
-    - ID columns are dropped
+    - drop_cols are not used (ID columns by default)
     """
 
     def __init__(self, fill_na=False, scale=False, one_hot=False, drop_cols=ID_COLS):
@@ -73,6 +73,7 @@ class Preprocessor:
 
     def fit(self, train):
         skip = [BLOCK, TARGET] + CAT_COLS + self.drop_cols
+        self.cat_cols = [c for c in CAT_COLS if c not in self.drop_cols]
         self.num_cols = [c for c in train.columns if c not in skip]
         if self.one_hot:
             self.encoder = OneHotEncoder(
@@ -82,7 +83,7 @@ class Preprocessor:
             self.encoder = OrdinalEncoder(
                 handle_unknown="use_encoded_value", unknown_value=-1
             )
-        self.encoder.fit(train[CAT_COLS])
+        self.encoder.fit(train[self.cat_cols])
         self.medians = train[self.num_cols].median()
         if self.scale:
             self.scaler = StandardScaler().fit(
@@ -92,7 +93,7 @@ class Preprocessor:
 
     @property
     def feature_names(self):
-        return self.num_cols + list(self.encoder.get_feature_names_out(CAT_COLS))
+        return self.num_cols + list(self.encoder.get_feature_names_out(self.cat_cols))
 
     def transform(self, df):
         X = df[self.num_cols].astype("float32")
@@ -100,6 +101,6 @@ class Preprocessor:
             X = X.fillna(self.medians)
         if self.scale:
             X[self.num_cols] = self.scaler.transform(X)
-        cats = self.encoder.transform(df[CAT_COLS]).astype("float32")
+        cats = self.encoder.transform(df[self.cat_cols]).astype("float32")
         X = np.hstack([X.to_numpy("float32"), cats])
         return X

@@ -18,3 +18,6 @@ reports/submission.csv
 
 # trained models (generated)
 models/
+
+mlflow.db
+mlruns/

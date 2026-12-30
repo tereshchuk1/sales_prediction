@@ -80,9 +80,18 @@ class Validator:
     holdout_month - month that CV never sees
     eval_pairs - (shop_id, item_id) pairs the error is measured on, e.g. the pairs
         of the test file (None = all pairs of the validation month)
+    holdout - rows of the holdout month (None = rows of this month in df)
     """
 
-    def __init__(self, n_splits=3, window=None, holdout_month=33, eval_pairs=None):
+    def __init__(
+        self,
+        n_splits=3,
+        window=None,
+        holdout_month=33,
+        eval_pairs=None,
+        holdout=None,
+    ):
+        self.holdout = holdout
         self.window = window
         self.holdout_month = holdout_month
         self.cv = MonthTimeSeriesSplit(n_splits, window)
@@ -111,6 +120,8 @@ class Validator:
         train = df[df[BLOCK] < self.holdout_month]
         if self.window:
             train = train[train[BLOCK] >= self.holdout_month - self.window]
+        if self.holdout is not None:
+            return train, self.holdout
         return train, df[df[BLOCK] == self.holdout_month]
 
     def describe(self, df):

@@ -1,7 +1,7 @@
 [project]
 name = "sales-prediction"
-version = "0.1.0"
-description = "Add your description here"
+version = "0.1.1"
+description = "Sales forecasting based on retail data"
 readme = "README.md"
 authors = [
     { name = "tereshchuk1", email = "pikilla2017@gmail.com" }
@@ -10,6 +10,7 @@ requires-python = ">=3.12"
 dependencies = [
     "boruta>=0.4.3",
     "hyperopt>=0.3.0",
+    "mlflow>=3.19.0",
     "plotly>=7.1.0",
     "pyarrow>=26.0.1",
     "ruff>=0.17.4",
@@ -29,7 +30,9 @@ build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
+    "dvc[gdrive]>=3.68.0",
     "ipykernel>=7.4.0",
     "nbformat>=5.11.1",
+    "pyopenssl>=24.3",
     "pytest>=9.2.0",
 ]

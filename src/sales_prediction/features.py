@@ -211,6 +211,29 @@ class FeatureBuilder:
         df[float_cols] = df[float_cols].astype("float32")
         return df.sort_values(KEYS).reset_index(drop=True)
 
+    def build_holdout(self, train, test, items, shops):
+        """Last month with sales (october), but with all pairs of the test file.
+
+        The grid of a month has only items sold in this month. The other test pairs
+        had no sales, so their target is 0. The month is built like the test month,
+        from earlier months only. in_grid = the pair is also in the usual grid.
+        """
+        block = self.test_block - 1
+        month = train[train[BLOCK] == block]
+        pairs = test[KEYS].assign(**{BLOCK: block})
+        df = self.build(train[train[BLOCK] < block], pairs, items, shops)
+        df = df[df[BLOCK] == block].drop(columns=TARGET)
+
+        sold = month.groupby(["shop_id", "item_id"], as_index=False).agg(
+            item_cnt_month=("item_cnt_day", "sum")
+        )
+        df = df.merge(sold, on=["shop_id", "item_id"], how="left")
+        df[TARGET] = df[TARGET].fillna(0).clip(*self.clip).astype("float32")
+        df["in_grid"] = df["item_id"].isin(month["item_id"]) & df["shop_id"].isin(
+            month["shop_id"]
+        )
+        return df
+
 
 class FeaturePipeline:
     """raw csv -> checks -> cleaning -> features -> parquet."""
@@ -231,6 +254,9 @@ class FeaturePipeline:
         df = self.builder.build(train, test, items, shops)
         print("features:", df.shape)
         df.to_parquet(f"{self.out_dir}/features.parquet", index=False)
+        holdout = self.builder.build_holdout(train, test, items, shops)
+        print("holdout:", holdout.shape, "not in grid:", (~holdout["in_grid"]).sum())
+        holdout.to_parquet(f"{self.out_dir}/holdout.parquet", index=False)
         # ID is needed to build the submission
         test[["ID", "shop_id", "item_id"]].to_parquet(
             f"{self.out_dir}/test_ids.parquet", index=False
